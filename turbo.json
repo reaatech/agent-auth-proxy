@@ -1,6 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalDependencies": ["**/.env.*local"],
+  "globalPassThroughEnv": ["GITHUB_OUTPUT", "NPM_CONFIG_USERCONFIG", "PACKAGES_JSON"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

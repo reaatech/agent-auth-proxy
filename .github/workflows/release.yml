@@ -14,6 +14,9 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+      published-packages: ${{ steps.changesets.outputs['published-packages'] }}
     permissions:
       contents: write
       pull-requests: write
@@ -59,3 +62,14 @@ jobs:
           github-token: ${{ github.token }}
         env:
           PNPM_CONFIG_PROVENANCE: 'true'
+
+  github-packages:
+    name: Mirror new releases to GitHub Packages
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    uses: ./.github/workflows/github-packages.yml
+    with:
+      packages_json: ${{ needs.release.outputs['published-packages'] }}
+    permissions:
+      contents: read
+      packages: write
