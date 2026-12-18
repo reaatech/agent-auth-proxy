@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { ValidationError } from '@reaatech/agent-auth-proxy-core';
 import { desc, eq } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { requireAdmin } from '@/api/middleware/auth';
+import { generateApiKey, hashApiKey } from '@/auth/apiKey';
 import { ScopeEnforcer } from '@/auth/managers/scopeManager';
 import { db } from '@/db';
 import { agents, oauthTokens, userAgentGrants, users } from '@/db/schema';
@@ -100,8 +100,8 @@ export const managementRoutes: FastifyPluginAsync = async (fastify) => {
       throw new ValidationError(parsed.error.message);
     }
 
-    const apiKey = `aap_${randomBytes(32).toString('base64url')}`;
-    const apiKeyHash = createHash('sha256').update(apiKey).digest('hex');
+    const apiKey = generateApiKey();
+    const apiKeyHash = hashApiKey(apiKey);
 
     const [agent] = await db
       .insert(agents)

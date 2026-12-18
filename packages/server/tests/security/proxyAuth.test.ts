@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import supertest from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '@/app';
+import { generateApiKey, hashApiKey } from '@/auth/apiKey';
 import { db } from '@/db';
 import { agents } from '@/db/schema';
 import { isDbAvailable } from '../utils';
@@ -32,7 +32,7 @@ describe.skipIf(!(await isDbAvailable()))('Security: Proxy Authentication', () =
 
   it('should reject proxy requests with revoked agent', async () => {
     const apiKey = 'aap_revokedagent123456';
-    const apiKeyHash = createHash('sha256').update(apiKey).digest('hex');
+    const apiKeyHash = hashApiKey(apiKey);
     await db.insert(agents).values({
       name: 'revoked-agent',
       apiKeyHash,
@@ -42,6 +42,24 @@ describe.skipIf(!(await isDbAvailable()))('Security: Proxy Authentication', () =
 
     const res = await app.post('/auth/agent').set('Authorization', `Bearer ${apiKey}`);
     expect(res.status).toBe(401);
+  });
+
+  it('should authenticate an active agent using the stored API key digest', async () => {
+    const apiKey = generateApiKey();
+    const [agent] = await db
+      .insert(agents)
+      .values({
+        name: 'active-agent',
+        apiKeyHash: hashApiKey(apiKey),
+        apiKeyPrefix: apiKey.slice(0, 8),
+        active: true,
+      })
+      .returning();
+
+    const res = await app.post('/auth/agent').set('Authorization', `Bearer ${apiKey}`);
+    expect(res.status).toBe(200);
+    expect(res.body.agent).toEqual({ id: agent.id, name: agent.name });
+    expect(res.body.token).toEqual(expect.any(String));
   });
 
   it('should reject management requests without admin API key', async () => {

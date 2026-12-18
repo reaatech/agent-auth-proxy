@@ -1,7 +1,8 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { AuthError } from '@reaatech/agent-auth-proxy-core';
 import { eq } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { hashApiKey } from '@/auth/apiKey';
 import { config } from '@/config';
 import { db } from '@/db';
 import { agents } from '@/db/schema';
@@ -59,7 +60,7 @@ export async function authenticateAgentWithApiKey(request: FastifyRequest, reply
     return;
   }
 
-  const apiKeyHash = createHash('sha256').update(apiKey).digest('hex');
+  const apiKeyHash = hashApiKey(apiKey);
   const agent = await db.query.agents.findFirst({
     where: eq(agents.apiKeyHash, apiKeyHash),
   });
