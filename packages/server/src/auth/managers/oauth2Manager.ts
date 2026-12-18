@@ -7,6 +7,7 @@ import type {
 } from '@reaatech/agent-auth-proxy-core';
 import { and, eq } from 'drizzle-orm';
 import { EncryptionService } from '@/auth/services/encryptionService';
+import { config } from '@/config';
 import { db } from '@/db';
 import type { NewOAuthToken, OAuthToken } from '@/db/schema';
 import { oauthStates, oauthTokens, users } from '@/db/schema';
@@ -83,12 +84,23 @@ export class OAuth2Manager {
     if (!verifierData) {
       throw new Error('Invalid or expired state parameter');
     }
-    const { codeVerifier } = verifierData;
+    const { codeVerifier, userId } = verifierData;
+    const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+    if (!user) {
+      throw new Error('OAuth authorization user not found');
+    }
 
     const tokenResponse = await this.exchangeCodeForTokens(code, codeVerifier, providerConfig);
     const userInfo = await this.getUserInfo(tokenResponse.access_token, providerConfig);
-    const user = await this.findOrCreateUser(userInfo, provider);
+    if (userInfo.emailVerified === false) {
+      throw new Error('Provider email is not verified');
+    }
+    if (userInfo.email.toLowerCase() !== user.email.toLowerCase()) {
+      throw new Error('Provider identity does not match the authorization user');
+    }
+
     const encryptedToken = await this.storeTokens(user.id, provider, tokenResponse);
+    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
 
     await this.auditLogger.log({
       eventType: 'authentication',
@@ -123,6 +135,7 @@ export class OAuth2Manager {
         Accept: 'application/json',
       },
       body: params,
+      signal: AbortSignal.timeout(config.upstreamRequestTimeoutMs),
     });
 
     if (!response.ok) {
@@ -163,6 +176,7 @@ export class OAuth2Manager {
 
     const response = await fetch(providerConfig.userinfoUrl, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(config.upstreamRequestTimeoutMs),
     });
 
     if (!response.ok) {
@@ -170,32 +184,6 @@ export class OAuth2Manager {
     }
 
     return response.json() as Promise<OAuth2UserInfo>;
-  }
-
-  private async findOrCreateUser(userInfo: OAuth2UserInfo, provider: string) {
-    let user = await db.query.users.findFirst({
-      where: eq(users.email, userInfo.email),
-    });
-
-    if (!user) {
-      const [newUser] = await db
-        .insert(users)
-        .values({
-          email: userInfo.email,
-          emailVerified: userInfo.emailVerified || false,
-          metadata: {
-            provider,
-            providerId: userInfo.id,
-            name: userInfo.name,
-            picture: userInfo.picture,
-          },
-        })
-        .returning();
-      user = newUser;
-    }
-
-    await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
-    return user;
   }
 
   async storeTokens(
@@ -391,6 +379,7 @@ export class OAuth2Manager {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: params,
+      signal: AbortSignal.timeout(config.upstreamRequestTimeoutMs),
     });
 
     if (!response.ok) {

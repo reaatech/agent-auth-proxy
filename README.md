@@ -2,12 +2,12 @@
 
 Identity-aware reverse proxy for secure agent-to-service communication.
 
-A stateful proxy layer that sits between AI agents and downstream APIs (Google, GitHub, etc.), managing OAuth2 tokens, API keys, and scope enforcement on behalf of users. Built with a zero-trust security model — every request is authenticated, authorized, and audited.
+A stateful proxy layer that sits between AI agents and downstream APIs (Google, GitHub, etc.), managing OAuth2 tokens, API keys, and scope enforcement on behalf of users. Every proxy and management request is authenticated, authorized, and audited.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-green)](package.json)
-[![pnpm](https://img.shields.io/badge/pnpm-%3E%3D10.0.0-orange)](package.json)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8%2B-blue)](tsconfig.json)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D22.18.0-green)](package.json)
+[![pnpm](https://img.shields.io/badge/pnpm-%3E%3D12.29.0-orange)](package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0.3-blue)](tsconfig.json)
 
 ---
 
@@ -40,9 +40,9 @@ A stateful proxy layer that sits between AI agents and downstream APIs (Google, 
 
 ### Security
 
-- **Zero-Trust Model** — Every request authenticated, authorized, and audited; no implicit trust between components
+- **Zero-Trust Model** — Every proxy and management request authenticated, authorized, and audited; no implicit trust between components
 - **Defense in Depth** — Multiple validation layers: authentication → authorization → scope validation → credential selection
-- **Rate Limiting** — Per-IP, per-user, and per-agent rate limiting with configurable windows
+- **Rate Limiting** — Per-client-IP limits with a stricter agent credential-exchange policy
 - **Header Sanitization** — Security-sensitive response headers stripped from downstream API responses
 - **Constant-Time Comparison** — Admin API key validation resists timing attacks
 
@@ -50,8 +50,7 @@ A stateful proxy layer that sits between AI agents and downstream APIs (Google, 
 
 - **Structured Audit Logging** — Comprehensive audit trail with SIEM forwarding support (JSON, structured pino logs)
 - **Health & Readiness** — `/health` and `/ready` endpoints for orchestration probes
-- **Prometheus Metrics** — Request duration, auth success/failure, token refreshes, rate limit hits, scope violations
-- **Circuit Breaker** — Proxy-to-upstream circuit breaker with configurable failure thresholds
+- **Prometheus Metrics** — HTTP request counts and durations plus default Node.js runtime metrics
 
 ---
 
@@ -85,16 +84,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed component design, security m
 
 | Layer | Technology |
 |---|---|
-| **Runtime** | Node.js 22+ |
+| **Runtime** | Node.js 22.18+ |
 | **Framework** | Fastify 5 |
-| **Language** | TypeScript 5.8+ (strict mode) |
+| **Language** | TypeScript 6.0.3 (strict mode) |
 | **Database** | PostgreSQL 15+ |
 | **ORM** | Drizzle ORM |
 | **Auth** | `@fastify/jwt`, PKCE OAuth2 |
 | **Validation** | Zod |
 | **Logging** | Pino (structured JSON) |
-| **Metrics** | prom-client |
-| **Package Manager** | pnpm 10+ (workspaces) |
+| **Metrics** | `@prometheus-io/client` |
+| **Package Manager** | pnpm 12.29+ (workspaces) |
 | **Build orchestration** | Turborepo |
 | **Build** | tsup |
 | **Lint/format** | Biome |
@@ -107,8 +106,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed component design, security m
 
 ## Prerequisites
 
-- **Node.js** >= 22.0.0
-- **pnpm** >= 10.0.0
+- **Node.js** >= 22.18.0
+- **pnpm** >= 12.29.0
 - **PostgreSQL** 15+ (or Docker for local development)
 - **Docker & Docker Compose** (optional, for containerized setup)
 
@@ -145,7 +144,7 @@ pnpm install
 
 # Configure environment
 cp .env.example .env
-# Edit .env — set DATABASE_URL and generate MASTER_KEY
+# Edit .env — set DATABASE_URL and generate all required secrets
 
 # Start PostgreSQL (Docker convenience)
 docker compose up -d db
@@ -167,8 +166,9 @@ pnpm dev
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string |
 | `MASTER_KEY` | Base64-encoded 32-byte encryption key for credential vault |
-| `AGENT_JWT_SECRET` | Secret key for signing agent JWTs (32+ chars recommended) |
-| `ADMIN_API_KEY` | Pre-shared key for management API endpoints |
+| `AGENT_JWT_SECRET` | Secret key for signing agent JWTs (minimum 32 characters) |
+| `ADMIN_API_KEY` | Pre-shared key for management and metrics endpoints (minimum 32 characters) |
+| `POSTGRES_PASSWORD` | Database password required by Docker Compose |
 
 ### OAuth Providers
 
@@ -183,17 +183,24 @@ pnpm dev
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `3000` | Server listen port |
-| `HOST` | `0.0.0.0` | Server bind address |
+| `HOST` | `127.0.0.1` | Server bind address; non-loopback binding requires explicit opt-in |
+| `ALLOW_REMOTE_ACCESS` | `false` | Set to `true` to allow non-loopback binding |
+| `ALLOWED_HOSTS` | loopback aliases or `HOST` | Comma-separated exact Host allowlist; required for wildcard binding |
+| `ALLOWED_ORIGINS` | — | Comma-separated exact browser Origins; all Origins are denied by default |
 | `NODE_ENV` | `development` | Environment (`development`, `production`, `test`) |
 | `AGENT_JWT_EXPIRY` | `3600` | Agent JWT lifetime in seconds |
 | `RATE_LIMIT_GLOBAL_MAX` | `1000` | Max requests per IP per 15-minute window |
-| `PROXY_STREAM_TIMEOUT_MS` | `60000` | Upstream response timeout (ms) |
+| `UPSTREAM_REQUEST_TIMEOUT_MS` | `30000` | Upstream request deadline, including OAuth and SIEM calls (ms) |
+| `PROXY_STREAM_TIMEOUT_MS` | `60000` | Streaming response timeout (ms) |
 | `PROXY_BODY_LIMIT_BYTES` | `10485760` | Max request body size (10 MB) |
+| `PROXY_RESPONSE_LIMIT_BYTES` | `52428800` | Max response size (50 MB) |
 | `AUDIT_RETENTION_DAYS` | `90` | Days to retain audit logs |
 | `AUDIT_BATCH_SIZE` | `100` | Audit log batch size for DB writes |
 | `AUDIT_FLUSH_INTERVAL_MS` | `5000` | Audit log flush interval (ms) |
 | `SIEM_ENDPOINT` | — | SIEM forwarding URL |
 | `SIEM_API_KEY` | — | SIEM authentication key |
+
+Docker Compose explicitly uses `HOST=0.0.0.0`, `ALLOW_REMOTE_ACCESS=true`, and a loopback Host allowlist inside the container network, while publishing both proxy and database ports only on the host's loopback interface. For a remote container or Kubernetes deployment, set an exact `ALLOWED_HOSTS` value for the public hostname. Browser-based clients must also set `ALLOWED_ORIGINS`.
 
 ### Generating Secrets
 
@@ -231,13 +238,15 @@ Proxied requests forward method, path, headers, and body to the target downstrea
 METHOD /proxy/:provider/<path...>
 Authorization: Bearer <agent_jwt>
 X-User-ID: <user_id>
-?_scope=<comma,separated,scopes>      # Optional: enforce scopes
+?_scope=<comma,separated,scopes>      # Required: explicitly granted scopes
 
 # Example: Read Google Calendar
 curl -X GET "http://localhost:3000/proxy/google/calendar/v3/calendars/primary?_scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar.readonly" \
   -H "Authorization: Bearer <agent_jwt>" \
   -H "X-User-ID: <user_id>"
 ```
+
+Every request requires a non-empty `_scope` list and an active grant for the authenticated agent and the `X-User-ID` user. Mutating methods also require a granted scope in the provider's `write` category. OAuth callbacks attach credentials only to the user bound to the authorization state, with a matching provider identity.
 
 The proxy forwards status codes, headers, and body directly from the downstream API. No response envelope — compatible with standard HTTP clients and SDKs.
 
@@ -353,7 +362,7 @@ pnpm docker:up
 pnpm docker:down
 ```
 
-The Dockerfile uses multi-stage builds: a `builder` stage compiles TypeScript, and a slim `runtime` stage runs the application as a non-root `nodejs` user.
+The Dockerfile uses multi-stage builds: a `builder` stage compiles TypeScript, and a distroless `runtime` stage runs the application as the non-root `nonroot` user.
 
 ### Kubernetes
 
@@ -361,6 +370,7 @@ Kubernetes manifests are provided in `k8s/`:
 
 | Manifest | Purpose |
 |---|---|
+| `namespace.yaml` | Dedicated `agent-auth-proxy` namespace |
 | `deployment.yaml` | 3-replica deployment with resource limits and health probes |
 | `service.yaml` | ClusterIP service on port 3000 |
 | `ingress.yaml` | Ingress configuration for external access |
@@ -375,7 +385,9 @@ kubectl apply -f k8s/
 
 - Front the service with a reverse proxy (nginx, AWS ALB) for TLS termination
 - Store secrets in a secrets manager (AWS Secrets Manager, HashiCorp Vault, Kubernetes Secrets)
-- Set `NODE_ENV=production`
+- Set `NODE_ENV=production`, `ALLOW_REMOTE_ACCESS=true`, and an exact `ALLOWED_HOSTS` list
+- Set `ALLOWED_ORIGINS` only for browser clients that require cross-origin access
+- Protect `/metrics` with the admin API key
 - Enable audit log SIEM forwarding for centralized monitoring
 - Rotate `MASTER_KEY`, `AGENT_JWT_SECRET`, and `ADMIN_API_KEY` regularly
 

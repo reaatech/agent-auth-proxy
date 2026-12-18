@@ -1,19 +1,18 @@
-import tsconfigPaths from 'vite-tsconfig-paths';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  plugins: [tsconfigPaths()],
   test: {
     globals: true,
     environment: 'node',
     env: {
-      USE_PGLITE: 'true',
+      USE_PGLITE: process.env.USE_PGLITE ?? 'true',
       MASTER_KEY: 'YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=',
       AGENT_JWT_SECRET: 'test-agent-jwt-secret-32-bytes-long!!',
-      ADMIN_API_KEY: 'test-admin-api-key-secret-32b!!',
+      ADMIN_API_KEY: 'test-admin-api-key-secret-32-bytes-long!!',
     },
     coverage: {
       provider: 'v8',
+      include: ['src/**/*.ts'],
       reporter: ['text', 'json', 'html'],
       thresholds: {
         lines: 84,
@@ -39,6 +38,7 @@ export default defineConfig({
     testTimeout: 30000,
   },
   resolve: {
+    tsconfigPaths: true,
     alias: {
       '@': '/src',
       '@auth': '/src/auth',

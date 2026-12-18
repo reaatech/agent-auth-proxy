@@ -29,10 +29,15 @@ describe.skipIf(!(await isDbAvailable()))('ScopeEnforcer', () => {
       return agent;
     }
 
-    async function createScope(name: string, provider: string, riskLevel = 'low') {
+    async function createScope(
+      name: string,
+      provider: string,
+      riskLevel = 'low',
+      category = 'read',
+    ) {
       await db
         .insert(scopesTable)
-        .values({ name, provider, category: 'read', riskLevel })
+        .values({ name, provider, category, riskLevel })
         .onConflictDoNothing();
     }
 
@@ -65,6 +70,50 @@ describe.skipIf(!(await isDbAvailable()))('ScopeEnforcer', () => {
       );
       expect(result.allowed).toBe(false);
       expect(result.reason).toBe('INSUFFICIENT_SCOPES');
+    });
+
+    it('should block empty requested scopes even with an active grant', async () => {
+      const user = await createUser('empty-scopes@example.com');
+      const agent = await createAgent('empty-scopes-agent');
+      await createScope('email', 'google');
+      await grantScopes(user.id, agent.id, ['email']);
+
+      const result = await enforcer.validateRequest(user.id, agent.id, [], 'google');
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toBe('INSUFFICIENT_SCOPES');
+    });
+
+    it('should block a user without a grant for the exact user and agent', async () => {
+      const grantedUser = await createUser('granted-user@example.com');
+      const otherUser = await createUser('other-user@example.com');
+      const agent = await createAgent('shared-agent');
+      await createScope('email', 'google');
+      await grantScopes(grantedUser.id, agent.id, ['email']);
+
+      const result = await enforcer.validateRequest(otherUser.id, agent.id, [], 'google');
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toBe('INSUFFICIENT_SCOPES');
+    });
+
+    it('should block mutating requests with only read scopes', async () => {
+      const user = await createUser('read-only@example.com');
+      const agent = await createAgent('read-only-agent');
+      await createScope('email', 'google');
+      await grantScopes(user.id, agent.id, ['email']);
+
+      const result = await enforcer.validateRequest(user.id, agent.id, ['email'], 'google', 'POST');
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toBe('INSUFFICIENT_SCOPES');
+    });
+
+    it('should allow mutating requests with a granted write scope', async () => {
+      const user = await createUser('write@example.com');
+      const agent = await createAgent('write-agent');
+      await createScope('email', 'google', 'low', 'write');
+      await grantScopes(user.id, agent.id, ['email']);
+
+      const result = await enforcer.validateRequest(user.id, agent.id, ['email'], 'google', 'POST');
+      expect(result.allowed).toBe(true);
     });
 
     it('should block inactive agents', async () => {

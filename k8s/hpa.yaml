@@ -1,7 +1,8 @@
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: agent-auth-proxy-hpa
+  name: agent-auth-proxy
+  namespace: agent-auth-proxy-hpa
 spec:
   scaleTargetRef:
     apiVersion: apps/v1

@@ -16,7 +16,17 @@ export class ScopeEnforcer {
     agentId: string,
     requestedScopes: string[],
     provider: string,
+    method = 'GET',
   ): Promise<ScopeValidationResult> {
+    if (requestedScopes.length === 0) {
+      return {
+        allowed: false,
+        reason: 'INSUFFICIENT_SCOPES',
+        grantedScopes: [],
+        requestedScopes,
+      };
+    }
+
     if (!agentId) {
       return {
         allowed: false,
@@ -58,6 +68,16 @@ export class ScopeEnforcer {
       this.cache.set(cacheKey, { scopes: activeScopes, expiresAt: Date.now() + this.cacheTtlMs });
     }
 
+    if (activeScopes.length === 0) {
+      return {
+        allowed: false,
+        reason: 'INSUFFICIENT_SCOPES',
+        grantedScopes: [],
+        requestedScopes,
+        missingScopes: requestedScopes,
+      };
+    }
+
     const providerScopes = await this.filterByProvider(activeScopes, provider);
 
     const missingScopes = requestedScopes.filter((s) => !providerScopes.includes(s));
@@ -69,6 +89,20 @@ export class ScopeEnforcer {
         requestedScopes,
         missingScopes,
       };
+    }
+
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      const requestedScopeRecords = await db.query.scopes.findMany({
+        where: and(eq(scopesTable.provider, provider), inArray(scopesTable.name, requestedScopes)),
+      });
+      if (!requestedScopeRecords.some((scope) => scope.category === 'write')) {
+        return {
+          allowed: false,
+          reason: 'INSUFFICIENT_SCOPES',
+          grantedScopes: providerScopes,
+          requestedScopes,
+        };
+      }
     }
 
     const escalation = await this.detectEscalation(userId, agentId, requestedScopes);

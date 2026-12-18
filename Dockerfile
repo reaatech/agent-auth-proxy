@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-# For production, pin to a specific digest: docker buildx imagetools inspect node:22-alpine
-FROM node:22-alpine AS builder
+# For production, pin to a specific digest: docker buildx imagetools inspect gcr.io/distroless/nodejs26-debian13:nonroot
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@10.22.0 --activate
+RUN npm install --global pnpm@12.29.0
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY packages/server/package.json ./packages/server/
@@ -13,31 +13,22 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm --filter @reaatech/agent-auth-proxy-server run build
+RUN pnpm build
+RUN pnpm --filter @reaatech/agent-auth-proxy-server --prod deploy --frozen-lockfile /prod/agent-auth-proxy
 
-FROM node:22-alpine AS runtime
-
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
+FROM gcr.io/distroless/nodejs26-debian13:nonroot AS runtime
 
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@10.22.0 --activate
+COPY --from=builder --chown=nonroot:nonroot /prod/agent-auth-proxy ./packages/server
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/server/package.json ./packages/server/
-
-RUN pnpm install --prod --frozen-lockfile --filter @reaatech/agent-auth-proxy-server
-
-COPY --from=builder /app/packages/server/dist ./packages/server/dist
-
-USER nodejs
+USER nonroot
 
 EXPOSE 3000
 
 WORKDIR /app/packages/server
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:3000/health', (r) => r.statusCode === 200 ? process.exit(0) : process.exit(1)).on('error', () => process.exit(1))"
+  CMD ["/nodejs/bin/node", "-e", "require('http').get('http://localhost:3000/health', (r) => r.statusCode === 200 ? process.exit(0) : process.exit(1)).on('error', () => process.exit(1))"]
 
-CMD ["node", "dist/bin.js"]
+CMD ["dist/bin.js"]

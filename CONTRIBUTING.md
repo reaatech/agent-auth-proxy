@@ -47,8 +47,8 @@ Examples of unacceptable behavior:
 
 ### Prerequisites
 
-- Node.js 22+ (LTS version recommended)
-- pnpm 10+
+- Node.js 22.18+ (CI covers Node 22, 24, and 26)
+- pnpm 12.29+
 - PostgreSQL 15+ (for development)
 - Docker and Docker Compose (optional, for containerized development)
 - Git
@@ -106,8 +106,8 @@ git remote add upstream https://github.com/reaatech/agent-auth-proxy.git
 ### 2. Install Dependencies
 
 ```bash
-# Install pnpm if you haven't already
-npm install -g pnpm
+# Enable the repository-pinned pnpm version
+corepack enable
 
 # Install dependencies
 pnpm install
@@ -127,7 +127,7 @@ cp .env.example .env
 
 ```bash
 # Using Docker (recommended)
-docker-compose up -d db
+docker compose up -d db
 
 # Or connect to your local PostgreSQL
 # Update DATABASE_URL in .env
@@ -174,7 +174,7 @@ Before creating bug reports, please check existing issues. When creating a bug r
 **Actual:** 500 error with "connection timeout"
 
 **Environment:**
-- Node.js 20.10.0
+- Node.js 22.18.0
 - PostgreSQL 15.4
 - macOS Ventura 13.5
 ```
@@ -377,6 +377,30 @@ The `@/*` path alias resolves to `packages/server/src/*` from inside the server 
    - Squash and merge for feature branches
    - Maintain clean commit history
    - Delete branch after merge
+
+### Release Readiness
+
+Before requesting a release, include a changeset and verify `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:coverage`, `pnpm build`, and `pnpm audit --audit-level=low`. Inspect package contents with `pnpm pack --recursive` and test the packed artifacts without calling external providers.
+
+After review and merge, a maintainer can run the manual **Release** workflow on GitHub-hosted runners. The workflow uses the repository-pinned pnpm 12.29.0 and authenticates to npm with GitHub OIDC trusted publishing, without an npm access token. It validates changesets, reruns tests and the audit, builds the packages, and runs the existing `pnpm release` script through Changesets. That script invokes `pnpm publish`; `PNPM_CONFIG_PROVENANCE=true` enables npm provenance attestations for each published package.
+
+Before the first tokenless release, an npm maintainer must configure and audit a trusted publisher for each package. Every mapping must use repository `reaatech/agent-auth-proxy`, workflow file `release.yml`, a blank environment, and direct-publish permission:
+
+| Package | Repository | Workflow | Environment | Permission |
+| --- | --- | --- | --- | --- |
+| `@reaatech/agent-auth-proxy-core` | `reaatech/agent-auth-proxy` | `release.yml` | blank | direct publish |
+| `@reaatech/agent-auth-proxy-client` | `reaatech/agent-auth-proxy` | `release.yml` | blank | direct publish |
+| `@reaatech/agent-auth-proxy-server` | `reaatech/agent-auth-proxy` | `release.yml` | blank | direct publish |
+
+Configure the three mappings with npm 11.15.0 or newer, leaving `--environment` unset to keep it blank:
+
+```bash
+npm trust github @reaatech/agent-auth-proxy-core --repo reaatech/agent-auth-proxy --file release.yml --allow-publish
+npm trust github @reaatech/agent-auth-proxy-client --repo reaatech/agent-auth-proxy --file release.yml --allow-publish
+npm trust github @reaatech/agent-auth-proxy-server --repo reaatech/agent-auth-proxy --file release.yml --allow-publish
+```
+
+Run `npm trust list <package>` for each package and confirm the repository, workflow, blank environment, and direct-publish permission before dispatching a release. Publication and any public security advisory remain separate maintainer decisions.
 
 ## Security
 

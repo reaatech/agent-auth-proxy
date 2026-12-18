@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: agent-auth-proxy
+  namespace: agent-auth-proxy
   labels:
     app: agent-auth-proxy
 spec:
@@ -16,13 +17,13 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1001
-        runAsGroup: 1001
-        fsGroup: 1001
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
       containers:
         - name: agent-auth-proxy
-          image: ghcr.io/reaatech/agent-auth-proxy:latest
-          imagePullPolicy: Always
+          image: ghcr.io/reaatech/agent-auth-proxy:3.0.0
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
               name: http
@@ -33,6 +34,10 @@ spec:
               value: "3000"
             - name: HOST
               value: "0.0.0.0"
+            - name: ALLOW_REMOTE_ACCESS
+              value: "true"
+            - name: ALLOWED_HOSTS
+              value: "proxy.example.com"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -56,7 +61,7 @@ spec:
                   name: admin-secret
                   key: admin-api-key
             - name: OAUTH_REDIRECT_URI
-              value: "https://proxy.example.com/oauth/callback"
+              value: "https://proxy.example.com"
             - name: GOOGLE_CLIENT_ID
               valueFrom:
                 secretKeyRef:
@@ -80,6 +85,9 @@ spec:
             - name: RATE_LIMIT_GLOBAL_MAX
               value: "1000"
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
@@ -98,11 +106,17 @@ spec:
             httpGet:
               path: /health
               port: 3000
+              httpHeaders:
+                - name: Host
+                  value: proxy.example.com
             initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
             httpGet:
               path: /ready
               port: 3000
+              httpHeaders:
+                - name: Host
+                  value: proxy.example.com
             initialDelaySeconds: 5
             periodSeconds: 10

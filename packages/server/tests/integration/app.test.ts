@@ -1,4 +1,4 @@
-import { register } from 'prom-client';
+import { register } from '@prometheus-io/client';
 import supertest from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '@/app';
@@ -24,8 +24,34 @@ describe('App', () => {
     await fastify.close();
   });
 
+  it('should reject an unrecognized Host header', async () => {
+    const fastify = await buildApp();
+    const res = await fastify.inject({
+      method: 'GET',
+      url: '/health',
+      headers: { host: 'attacker.example' },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('INVALID_HOST');
+    await fastify.close();
+  });
+
+  it('should reject an unrecognized Origin header', async () => {
+    const fastify = await buildApp();
+    const res = await fastify.inject({
+      method: 'GET',
+      url: '/health',
+      headers: { host: 'localhost', origin: 'https://attacker.example' },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('INVALID_ORIGIN');
+    await fastify.close();
+  });
+
   it('should suppress 500 details in production', async () => {
-    // Clear prom-client registry to allow rebuild
+    // Clear Prometheus registry to allow rebuild
     register.clear();
 
     const originalNodeEnv = config.nodeEnv;

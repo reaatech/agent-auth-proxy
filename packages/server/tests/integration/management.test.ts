@@ -1,12 +1,13 @@
 import supertest from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '@/app';
+import { config } from '@/config';
 import { isDbAvailable } from '../utils';
 
 describe.skipIf(!(await isDbAvailable()))('Management API', () => {
   let app: ReturnType<typeof supertest>;
   let fastify: Awaited<ReturnType<typeof buildApp>>;
-  const adminKey = 'test-admin-api-key-secret-32b!!';
+  const adminKey = config.adminApiKey;
 
   beforeAll(async () => {
     fastify = await buildApp();

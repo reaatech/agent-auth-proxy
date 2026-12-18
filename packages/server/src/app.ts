@@ -2,12 +2,17 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
+import { Counter, collectDefaultMetrics, Histogram, register } from '@prometheus-io/client';
 import fastify from 'fastify';
-import { Counter, collectDefaultMetrics, Histogram, register } from 'prom-client';
 import { authRoutes } from '@/api/routes/auth';
 import { healthRoutes } from '@/api/routes/health';
 import { managementRoutes } from '@/api/routes/management';
 import { config } from '@/config';
+import {
+  resolveAllowedHosts,
+  resolveAllowedOrigins,
+  validateRequestHeaders,
+} from '@/http-security';
 import { proxyRoutes } from '@/proxy/engine';
 import { startAuditRetentionCleanup } from '@/services/auditCleanup';
 import { getAuditLogger } from '@/services/auditService';
@@ -28,6 +33,21 @@ export async function buildApp() {
     loggerInstance: logger as unknown as import('fastify').FastifyBaseLogger,
     genReqId: () => crypto.randomUUID(),
     bodyLimit: config.proxyBodyLimitBytes,
+  });
+  const allowedHosts = resolveAllowedHosts(config.host, config.allowedHosts);
+  const allowedOrigins = resolveAllowedOrigins(config.allowedOrigins);
+
+  app.addHook('onRequest', async (request, reply) => {
+    const invalid = validateRequestHeaders(
+      request.headers.host,
+      request.headers.origin,
+      allowedHosts,
+      allowedOrigins,
+    );
+    if (!invalid) return;
+
+    const code = invalid === 'host' ? 'INVALID_HOST' : 'INVALID_ORIGIN';
+    await reply.code(403).send({ error: code, message: 'Request origin is not allowed' });
   });
 
   // Security headers
@@ -53,11 +73,8 @@ export async function buildApp() {
     crossOriginEmbedderPolicy: false,
   });
 
-  // CORS
-  // In production, CORS is disabled (internal API behind auth gateway).
-  // In development, any origin is allowed for local testing.
   await app.register(cors, {
-    origin: config.nodeEnv !== 'production',
+    origin: allowedOrigins.size > 0 ? Array.from(allowedOrigins) : false,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'X-User-ID', 'X-Admin-API-Key', 'Content-Type'],
     credentials: false,
