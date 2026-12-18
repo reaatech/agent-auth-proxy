@@ -1,0 +1,158 @@
+name: GitHub Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages_json:
+        description: 'Optional JSON array of {name, version}; defaults to all current public packages'
+        required: false
+        default: ''
+        type: string
+  workflow_call:
+    inputs:
+      packages_json:
+        description: 'JSON array of published {name, version} objects; defaults to all current public packages'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  plan:
+    name: Resolve public releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Verify tags and npm versions
+        id: plan
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/public-npm.npmrc
+          PACKAGES_JSON: ${{ inputs.packages_json }}
+        run: |
+          : > "$NPM_CONFIG_USERCONFIG"
+          node scripts/github-packages.mjs plan
+
+      - name: Summarize release plan
+        if: steps.plan.outputs.count != '0'
+        env:
+          RELEASES: ${{ steps.plan.outputs.releases }}
+        run: |
+          {
+            echo '### GitHub Packages release plan'
+            echo
+            echo '| Package | Remote tag commit |'
+            echo '| --- | --- |'
+            echo "$RELEASES" | node -e "let input = ''; process.stdin.on('data', (chunk) => input += chunk); process.stdin.on('end', () => { for (const release of JSON.parse(input).include) console.log(\`| \${release.name}@\${release.version} | \${release.commit} |\`); });"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  mirror:
+    name: Mirror ${{ matrix.release.name }}@${{ matrix.release.version }}
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.releases) }}
+    concurrency:
+      group: github-packages-${{ matrix.release.name }}-${{ matrix.release.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout mirror tooling
+        uses: actions/checkout@v7
+        with:
+          path: .mirror
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Check GitHub Packages
+        id: mirror
+        env:
+          GH_PACKAGES_TOKEN: ${{ github.token }}
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/gh-packages.npmrc
+          PACKAGE_NAME: ${{ matrix.release.name }}
+          PACKAGE_VERSION: ${{ matrix.release.version }}
+        run: |
+          umask 077
+          printf '//npm.pkg.github.com/:_authToken=%s\n' "$GH_PACKAGES_TOKEN" > "$NPM_CONFIG_USERCONFIG"
+          node .mirror/scripts/github-packages.mjs check --name "$PACKAGE_NAME" --version "$PACKAGE_VERSION"
+
+      - name: Checkout release tag
+        if: steps.mirror.outputs.status == 'missing'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.release.tag }}
+          path: release
+          fetch-depth: 0
+
+      - name: Verify tagged commit
+        if: steps.mirror.outputs.status == 'missing'
+        working-directory: release
+        env:
+          EXPECTED_COMMIT: ${{ matrix.release.commit }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+
+      - name: Setup pnpm
+        if: steps.mirror.outputs.status == 'missing'
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: release/package.json
+
+      - name: Install dependencies
+        if: steps.mirror.outputs.status == 'missing'
+        working-directory: release
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify tagged source
+        if: steps.mirror.outputs.status == 'missing'
+        working-directory: release
+        run: pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm audit --audit-level=low
+
+      - name: Build tagged packages
+        if: steps.mirror.outputs.status == 'missing'
+        working-directory: release
+        run: pnpm build
+
+      - name: Publish to GitHub Packages
+        if: steps.mirror.outputs.status == 'missing'
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/gh-packages.npmrc
+          PACKAGE_NAME: ${{ matrix.release.name }}
+          PACKAGE_VERSION: ${{ matrix.release.version }}
+          PACKAGE_DIRECTORY: release/${{ matrix.release.directory }}
+        run: node .mirror/scripts/github-packages.mjs publish --name "$PACKAGE_NAME" --version "$PACKAGE_VERSION" --directory "$PACKAGE_DIRECTORY"
+
+      - name: Verify GitHub Packages record
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/gh-packages.npmrc
+          PACKAGE_NAME: ${{ matrix.release.name }}
+          PACKAGE_VERSION: ${{ matrix.release.version }}
+        run: |
+          node .mirror/scripts/github-packages.mjs verify --name "$PACKAGE_NAME" --version "$PACKAGE_VERSION"
+          echo "Verified \`$PACKAGE_NAME@$PACKAGE_VERSION\` at https://github.com/${GITHUB_REPOSITORY_OWNER}?tab=packages&repo_name=${GITHUB_REPOSITORY#*/}" >> "$GITHUB_STEP_SUMMARY"

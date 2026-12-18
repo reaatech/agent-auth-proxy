@@ -384,6 +384,23 @@ Before requesting a release, include a changeset and verify `pnpm lint`, `pnpm f
 
 After review and merge, a maintainer can run the manual **Release** workflow on GitHub-hosted runners. The workflow uses the repository-pinned pnpm 12.29.0 and authenticates to npm with GitHub OIDC trusted publishing, without an npm access token. It validates changesets, reruns tests and the audit, builds the packages, and runs the existing `pnpm release` script through Changesets. That script invokes `pnpm publish`; `PNPM_CONFIG_PROVENANCE=true` enables npm provenance attestations for each published package.
 
+After Changesets reports newly published packages, the **Release** workflow calls **GitHub Packages** with exactly that package/version list. The mirror uses a job-scoped `packages: write` permission and an isolated `NPM_CONFIG_USERCONFIG` containing the job's `GITHUB_TOKEN` for `npm.pkg.github.com`; npm publication and its OIDC configuration remain in the release job. Workflow-only changes do not need a changeset or a new npm release.
+
+To backfill or repair a GitHub Packages mirror, run **GitHub Packages** manually from the default branch:
+
+```bash
+gh workflow run github-packages.yml --repo reaatech/agent-auth-proxy
+```
+
+With no input, it selects the current version of every non-private workspace package. To select specific current or historical releases, supply a JSON array:
+
+```bash
+gh workflow run github-packages.yml --repo reaatech/agent-auth-proxy \
+  -f packages_json='[{"name":"@reaatech/agent-auth-proxy-core","version":"2.0.1"}]'
+```
+
+For every selected release, the planner requires the exact version on npm and a matching remote Changesets tag whose tagged manifest is public and has the requested name/version. Each package job checks out and verifies that tag, runs lint, formatting, type checks, tests, the dependency audit, and the build, then publishes and verifies the GitHub Packages record. Versions already mirrored are skipped. Jobs use `fail-fast: false`, so after a partial failure, rerunning the workflow processes only versions that are still missing. Private packages are excluded from automatic selection and rejected in explicit selections.
+
 Before the first tokenless release, an npm maintainer must configure and audit a trusted publisher for each package. Every mapping must use repository `reaatech/agent-auth-proxy`, workflow file `release.yml`, a blank environment, and direct-publish permission:
 
 | Package | Repository | Workflow | Environment | Permission |

@@ -96,6 +96,12 @@ This project uses GitHub user `reaatech` for:
 - CI/CD pipeline integration
 - Package distribution
 
+### Package Distribution
+
+Changesets releases public workspace packages to npm through `.github/workflows/release.yml` using OIDC trusted publishing. After a successful npm publication, that workflow calls `.github/workflows/github-packages.yml` to mirror only the newly published package versions to GitHub Packages.
+
+Run **GitHub Packages** manually to backfill or recover a mirror. With no `packages_json` input it processes all current non-private workspace versions; an explicit JSON array of `{name, version}` objects can select historical releases. `scripts/github-packages.mjs` verifies the exact npm version and remote release tag, and the workflow tests and builds the tagged tree before publishing. Existing GitHub Packages versions are skipped, so reruns recover partial failures without republishing npm. GitHub authentication uses an isolated `NPM_CONFIG_USERCONFIG` with the job-scoped `GITHUB_TOKEN`; do not introduce an npm access token or move GitHub Packages credentials into the npm release job. See `CONTRIBUTING.md` § Release Readiness for commands.
+
 ### Repository Structure
 
 This is a pnpm + Turborepo monorepo. The deployable service lives in `packages/server`; the publishable SDK and shared types live in `packages/client` and `packages/core` respectively.
