@@ -362,7 +362,7 @@ pnpm docker:up
 pnpm docker:down
 ```
 
-The Dockerfile uses multi-stage builds: a `builder` stage compiles TypeScript, and a slim `runtime` stage runs the application as a non-root `nodejs` user.
+The Dockerfile uses multi-stage builds: a `builder` stage compiles TypeScript, and a distroless `runtime` stage runs the application as the non-root `nonroot` user.
 
 ### Kubernetes
 
