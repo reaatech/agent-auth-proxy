@@ -1,5 +1,15 @@
 # @reaatech/agent-auth-proxy-core
 
+## 2.0.1
+
+### Patch Changes
+
+- [#53](https://github.com/reaatech/agent-auth-proxy/pull/53) [`385c06e`](https://github.com/reaatech/agent-auth-proxy/commit/385c06e062b0887a224e39122fb648373bbe13ca) Thanks [@reaatech](https://github.com/reaatech)! - Require explicit scopes and active user-agent grants for every proxy request, write-category grants for mutations, and OAuth callback identity binding to the initiating user.
+  
+  Bind to loopback by default, require explicit remote opt-in and Host allowlists, deny unlisted browser Origins, protect metrics with the admin key, remove Compose credential fallbacks, and add upstream deadlines and response limits.
+  
+  Modernize dependencies, supported Node versions, CI security checks, and release verification.
+
 ## 2.0.0
 
 ### Major Changes
