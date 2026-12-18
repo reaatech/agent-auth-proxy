@@ -47,8 +47,8 @@ Examples of unacceptable behavior:
 
 ### Prerequisites
 
-- Node.js 22+ (LTS version recommended)
-- pnpm 10+
+- Node.js 22.18+ (CI covers Node 22, 24, and 26)
+- pnpm 12.29+
 - PostgreSQL 15+ (for development)
 - Docker and Docker Compose (optional, for containerized development)
 - Git
@@ -106,8 +106,8 @@ git remote add upstream https://github.com/reaatech/agent-auth-proxy.git
 ### 2. Install Dependencies
 
 ```bash
-# Install pnpm if you haven't already
-npm install -g pnpm
+# Enable the repository-pinned pnpm version
+corepack enable
 
 # Install dependencies
 pnpm install
@@ -127,7 +127,7 @@ cp .env.example .env
 
 ```bash
 # Using Docker (recommended)
-docker-compose up -d db
+docker compose up -d db
 
 # Or connect to your local PostgreSQL
 # Update DATABASE_URL in .env
@@ -174,7 +174,7 @@ Before creating bug reports, please check existing issues. When creating a bug r
 **Actual:** 500 error with "connection timeout"
 
 **Environment:**
-- Node.js 20.10.0
+- Node.js 22.18.0
 - PostgreSQL 15.4
 - macOS Ventura 13.5
 ```
@@ -377,6 +377,12 @@ The `@/*` path alias resolves to `packages/server/src/*` from inside the server 
    - Squash and merge for feature branches
    - Maintain clean commit history
    - Delete branch after merge
+
+### Release Readiness
+
+Before requesting a release, include a changeset and verify `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test:coverage`, `pnpm build`, and `pnpm audit --audit-level=low`. Inspect package contents with `pnpm pack --recursive` and test the packed artifacts without calling external providers.
+
+After review and merge, a maintainer can run the manual **Release** workflow. It verifies NPM authentication and changesets, reruns tests and the audit, builds the packages, and publishes with provenance. Publication and any public security advisory remain separate maintainer decisions.
 
 ## Security
 

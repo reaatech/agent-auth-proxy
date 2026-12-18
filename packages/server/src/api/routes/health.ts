@@ -1,6 +1,7 @@
+import { register } from '@prometheus-io/client';
 import { sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
-import { register } from 'prom-client';
+import { requireAdmin } from '@/api/middleware/auth';
 import { db } from '@/db';
 
 export const healthRoutes: FastifyPluginAsync = async (fastify) => {
@@ -18,7 +19,7 @@ export const healthRoutes: FastifyPluginAsync = async (fastify) => {
     }
   });
 
-  fastify.get('/metrics', async (_request, reply) => {
+  fastify.get('/metrics', { preHandler: requireAdmin }, async (_request, reply) => {
     reply.header('Content-Type', register.contentType);
     return register.metrics();
   });

@@ -6,13 +6,143 @@ on:
   pull_request:
     branches: [main, develop]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
-  packages: write
+
+env:
+  NODE_VERSION: "26"
+  DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
+  MASTER_KEY: YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE=
+  AGENT_JWT_SECRET: ci-agent-jwt-secret-32-bytes-long!!
+  ADMIN_API_KEY: ci-admin-api-key-secret-32-bytes-long!!
 
 jobs:
-  test:
+  lint:
+    name: Lint & Format
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - name: Fetch changeset base
+        run: git fetch --no-tags origin main
+      - name: Validate changesets
+        run: pnpm exec changeset status --since=origin/main --allow-no-changes
+
+  typecheck:
+    name: Type Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: lint
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+
+  test:
+    name: Test (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22.18", "24", "26"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+
+  coverage:
+    name: Test Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lint
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:coverage
+      - name: Upload coverage
+        uses: codecov/codecov-action@v7
+        with:
+          files: ./packages/server/coverage/lcov.info
+          fail_ci_if_error: false
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: packages/server/coverage/
+
+  security:
+    name: Repository Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: lint
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level=low
+      - name: Scan repository dependencies and configuration
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          version: v0.77.0
+          scan-ref: .
+          config-data: .trivy/data
+          skip-dirs: "**/node_modules"
+          format: sarif
+          output: trivy-repository-results.sarif
+          severity: LOW,MEDIUM,HIGH,CRITICAL
+          exit-code: "1"
+      - name: Upload repository scan results
+        uses: github/codeql-action/upload-sarif@v4
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        with:
+          sarif_file: trivy-repository-results.sarif
+
+  postgres:
+    name: PostgreSQL Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: lint
     services:
       postgres:
         image: postgres:15
@@ -27,39 +157,26 @@ jobs:
           --health-retries 5
         ports:
           - 5432:5432
-
+    env:
+      USE_PGLITE: "false"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-          cache: 'pnpm'
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm ls --depth=0
-      - run: pnpm run lint
-      - run: pnpm run typecheck
-      - run: pnpm audit --audit-level moderate
-      - run: pnpm run test:coverage
-        env:
-          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/test_db
-          MASTER_KEY: WVdWaFkyVmtaR1ZqTTJGbVlXUmxZek01WVdReQ==
-          AGENT_JWT_SECRET: ci-agent-jwt-secret-32-bytes-long!!
-          ADMIN_API_KEY: ci-admin-api-key-secret-32b!!
-      - name: Upload coverage
-        uses: codecov/codecov-action@v7
-        with:
-          files: ./packages/server/coverage/lcov.info
-          fail_ci_if_error: false
-      - name: Upload coverage artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-report
-          path: packages/server/coverage/
+      - run: pnpm --filter @reaatech/agent-auth-proxy-server exec vitest run --no-file-parallelism
 
   build:
-    needs: test
+    name: Docker Image
+    needs: [typecheck, test, coverage, security, postgres]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

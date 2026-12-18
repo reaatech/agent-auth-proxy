@@ -1,6 +1,7 @@
 import supertest from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '@/app';
+import { config } from '@/config';
 import { isDbAvailable } from '../utils';
 
 describe.skipIf(!(await isDbAvailable()))('Health Endpoints', () => {
@@ -29,8 +30,13 @@ describe.skipIf(!(await isDbAvailable()))('Health Endpoints', () => {
     expect(res.body.database).toBe('connected');
   });
 
-  it('should return metrics', async () => {
+  it('should reject unauthenticated metrics requests', async () => {
     const res = await app.get('/metrics');
+    expect(res.status).toBe(403);
+  });
+
+  it('should return metrics to an administrator', async () => {
+    const res = await app.get('/metrics').set('X-Admin-API-Key', config.adminApiKey);
     expect(res.status).toBe(200);
     expect(res.text).toContain('# HELP');
   });

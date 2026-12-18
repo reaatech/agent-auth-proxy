@@ -13,13 +13,14 @@ updates:
         applies-to: version-updates
         update-types:
           - 'patch'
+      minor-dependencies:
+        applies-to: version-updates
+        update-types:
+          - 'minor'
       major-dependencies:
         applies-to: version-updates
         update-types:
           - 'major'
-    ignore:
-      - dependency-name: '*'
-        update-types: ['version-update:semver-minor']
     labels:
       - 'dependencies'
     commit-message:

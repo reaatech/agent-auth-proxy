@@ -33,6 +33,30 @@ describe.skipIf(!(await isDbAvailable()))('OAuth2Manager', () => {
     vi.unstubAllGlobals();
   });
 
+  function stubCallback(userInfo: { id: string; email: string; emailVerified?: boolean }) {
+    vi.stubGlobal('fetch', async (url: string | URL) => {
+      const urlStr = url.toString();
+      if (urlStr.includes('token')) {
+        return new Response(
+          JSON.stringify({
+            access_token: 'callback-access',
+            token_type: 'Bearer',
+            expires_in: 3600,
+            scope: 'read',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (urlStr.includes('userinfo')) {
+        return new Response(JSON.stringify(userInfo), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+  }
+
   it('should generate PKCE parameters', () => {
     const pkce = manager.generatePKCE();
     expect(pkce.codeVerifier).toBeDefined();
@@ -154,6 +178,58 @@ describe.skipIf(!(await isDbAvailable()))('OAuth2Manager', () => {
 
   it('should silently return when revoking non-existent token', async () => {
     await expect(manager.revokeToken(userId, 'mock')).resolves.toBeUndefined();
+  });
+
+  it('should bind callback tokens to the state user using a case-insensitive email match', async () => {
+    await db.insert(users).values({ id: userId, email: 'Callback-Owner@example.com' });
+    const { state } = await manager.initiateAuthorization(userId, 'mock', ['read']);
+    stubCallback({
+      id: 'provider-user',
+      email: 'callback-owner@example.com',
+      emailVerified: true,
+    });
+
+    const token = await manager.handleCallback('auth-code', state, 'mock');
+    expect(token.userId).toBe(userId);
+  });
+
+  it('should reject a provider identity that matches another user email', async () => {
+    await db.insert(users).values({ id: userId, email: 'state-user@example.com' });
+    const [otherUser] = await db
+      .insert(users)
+      .values({ email: 'provider-user@example.com' })
+      .returning();
+    const { state } = await manager.initiateAuthorization(userId, 'mock', ['read']);
+    stubCallback({ id: 'provider-user', email: otherUser.email, emailVerified: true });
+
+    await expect(manager.handleCallback('auth-code', state, 'mock')).rejects.toThrow(
+      'Provider identity does not match the authorization user',
+    );
+    expect(await db.query.oauthTokens.findMany()).toHaveLength(0);
+    expect(await db.query.users.findMany()).toHaveLength(2);
+  });
+
+  it('should reject a mismatched provider identity without creating a user', async () => {
+    await db.insert(users).values({ id: userId, email: 'state-user@example.com' });
+    const { state } = await manager.initiateAuthorization(userId, 'mock', ['read']);
+    stubCallback({ id: 'provider-user', email: 'new-provider-user@example.com' });
+
+    await expect(manager.handleCallback('auth-code', state, 'mock')).rejects.toThrow(
+      'Provider identity does not match the authorization user',
+    );
+    expect(await db.query.oauthTokens.findMany()).toHaveLength(0);
+    expect(await db.query.users.findMany()).toHaveLength(1);
+  });
+
+  it('should reject an explicitly unverified provider email', async () => {
+    await db.insert(users).values({ id: userId, email: 'state-user@example.com' });
+    const { state } = await manager.initiateAuthorization(userId, 'mock', ['read']);
+    stubCallback({ id: 'provider-user', email: 'state-user@example.com', emailVerified: false });
+
+    await expect(manager.handleCallback('auth-code', state, 'mock')).rejects.toThrow(
+      'Provider email is not verified',
+    );
+    expect(await db.query.oauthTokens.findMany()).toHaveLength(0);
   });
 
   it('should handle callback and exchange code', async () => {

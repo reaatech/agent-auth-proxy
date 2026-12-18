@@ -116,6 +116,7 @@ export class AuditLogger {
         Authorization: `Bearer ${this.siemApiKey}`,
       },
       body: JSON.stringify(entry),
+      signal: AbortSignal.timeout(config.upstreamRequestTimeoutMs),
     });
   }
 

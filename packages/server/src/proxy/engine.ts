@@ -109,6 +109,7 @@ export const proxyRoutes: FastifyPluginAsync = async (fastify) => {
           agentId,
           requestedScopes,
           provider,
+          request.method,
         );
         if (!scopeResult.allowed) {
           await auditLogger.log({
@@ -192,6 +193,7 @@ export const proxyRoutes: FastifyPluginAsync = async (fastify) => {
           method: request.method,
           headers: downstreamHeaders,
           body,
+          signal: AbortSignal.timeout(config.upstreamRequestTimeoutMs),
         });
 
         if (downstreamResponse.status === 401 && credential.type === 'bearer') {
@@ -225,6 +227,7 @@ export const proxyRoutes: FastifyPluginAsync = async (fastify) => {
             method: request.method,
             headers: downstreamHeaders,
             body,
+            signal: AbortSignal.timeout(config.upstreamRequestTimeoutMs),
           });
 
           return forwardResponse(
@@ -276,6 +279,27 @@ export const proxyRoutes: FastifyPluginAsync = async (fastify) => {
   });
 };
 
+async function readBoundedResponse(response: Response): Promise<string> {
+  if (!response.body) return '';
+
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let result = await reader.read();
+  while (!result.done) {
+    if (result.value) {
+      size += result.value.byteLength;
+      if (size > config.proxyResponseLimitBytes) {
+        await reader.cancel().catch(() => {});
+        throw new UpstreamError('Upstream response exceeded the configured size limit');
+      }
+      chunks.push(Buffer.from(result.value));
+    }
+    result = await reader.read();
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 async function forwardResponse(
   response: Response,
   reply: FastifyReply,
@@ -313,7 +337,15 @@ async function forwardResponse(
 
   const contentType = response.headers.get('content-type') || '';
   const contentLengthStr = response.headers.get('content-length');
-  const contentLength = contentLengthStr ? Number.parseInt(contentLengthStr, 10) : null;
+  const parsedContentLength = contentLengthStr ? Number.parseInt(contentLengthStr, 10) : null;
+  const contentLength =
+    parsedContentLength !== null && Number.isFinite(parsedContentLength)
+      ? parsedContentLength
+      : null;
+  if (contentLength !== null && contentLength > config.proxyResponseLimitBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new UpstreamError('Upstream response exceeded the configured size limit');
+  }
   const isStream =
     contentType.includes('text/event-stream') ||
     response.headers.get('transfer-encoding') === 'chunked';
@@ -393,15 +425,13 @@ async function forwardResponse(
   }
 
   try {
-    const body = await response.text();
+    const body = await readBoundedResponse(response);
     reply.send(body);
     await logAudit('success', response.status);
-  } catch {
-    try {
-      reply.raw.end();
-    } catch {
-      /* ignore */
-    }
+  } catch (error) {
     await logAudit('failure', response.status, { error: 'body_read_failed' });
+    throw error instanceof UpstreamError
+      ? error
+      : new UpstreamError('Failed to read the upstream response');
   }
 }

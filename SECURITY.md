@@ -4,7 +4,8 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.x.x   | :white_check_mark: |
+| 2.x.x   | :white_check_mark: |
+| 1.x.x   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -30,6 +31,10 @@ The agent-auth-proxy is an identity-aware proxy that handles sensitive credentia
 - Agent authentication uses short-lived JWTs (default: 1 hour)
 - Admin API endpoints are protected by a pre-shared key with constant-time comparison
 - Security-sensitive response headers are stripped from downstream responses
+- Proxy calls require explicit scopes and an active grant for the authenticated agent and target user
+- OAuth callbacks remain bound to the initiating user and matching provider identity
+- The server binds to loopback by default; remote binding requires explicit opt-in and Host validation
+- Browser Origins are denied unless explicitly allowlisted, and metrics require the admin API key
 - Requests follow defense-in-depth with multiple validation layers
 
 ## Best Practices

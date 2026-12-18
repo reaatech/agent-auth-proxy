@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-# For production, pin to a specific digest: docker buildx imagetools inspect node:22-alpine
-FROM node:22-alpine AS builder
+# For production, pin to a specific digest: docker buildx imagetools inspect node:26-alpine
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@10.22.0 --activate
+RUN npm install --global pnpm@12.29.0
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
 COPY packages/server/package.json ./packages/server/
@@ -13,23 +13,19 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm --filter @reaatech/agent-auth-proxy-server run build
+RUN pnpm build
+RUN pnpm --filter @reaatech/agent-auth-proxy-server --prod deploy --frozen-lockfile /prod/agent-auth-proxy
 
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nodejs -u 1001
+RUN apk upgrade --no-cache && \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx && \
+    addgroup -g 10001 -S nodejs && \
+    adduser -S -G nodejs -u 10001 nodejs
 
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@10.22.0 --activate
-
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/server/package.json ./packages/server/
-
-RUN pnpm install --prod --frozen-lockfile --filter @reaatech/agent-auth-proxy-server
-
-COPY --from=builder /app/packages/server/dist ./packages/server/dist
+COPY --from=builder /prod/agent-auth-proxy ./packages/server
 
 USER nodejs
 

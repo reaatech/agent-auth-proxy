@@ -2,13 +2,16 @@ services:
   proxy:
     build: .
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - NODE_ENV=development
-      - DATABASE_URL=postgresql://user:pass@db:5432/agent_auth
-      - MASTER_KEY=${MASTER_KEY:-YUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=}
-      - AGENT_JWT_SECRET=${AGENT_JWT_SECRET:-dev-agent-secret-change}
-      - ADMIN_API_KEY=${ADMIN_API_KEY:-dev-admin-key-change}
+      - HOST=0.0.0.0
+      - ALLOW_REMOTE_ACCESS=true
+      - ALLOWED_HOSTS=localhost,127.0.0.1,[::1]
+      - DATABASE_URL=postgresql://user:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/agent_auth
+      - MASTER_KEY=${MASTER_KEY:?Set MASTER_KEY to a base64-encoded 32-byte key}
+      - AGENT_JWT_SECRET=${AGENT_JWT_SECRET:?Set AGENT_JWT_SECRET to at least 32 characters}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:?Set ADMIN_API_KEY to at least 32 characters}
       - OAUTH_REDIRECT_URI=http://localhost:3000
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
@@ -31,7 +34,7 @@ services:
     environment:
       - POSTGRES_DB=agent_auth
       - POSTGRES_USER=user
-      - POSTGRES_PASSWORD=pass
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -40,7 +43,7 @@ services:
       timeout: 5s
       retries: 5
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
   # Redis is planned for v2 distributed rate limiting
   # redis:
@@ -56,8 +59,8 @@ services:
       target: builder
     command: ["pnpm", "db:migrate"]
     environment:
-      - DATABASE_URL=postgresql://user:pass@db:5432/agent_auth
-      - MASTER_KEY=${MASTER_KEY:-YUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=}
+      - DATABASE_URL=postgresql://user:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/agent_auth
+      - MASTER_KEY=${MASTER_KEY:?Set MASTER_KEY to a base64-encoded 32-byte key}
     depends_on:
       db:
         condition: service_healthy
