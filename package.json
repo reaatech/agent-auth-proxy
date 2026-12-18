@@ -27,6 +27,7 @@
     "audit": "pnpm audit --audit-level low",
     "changeset": "changeset",
     "version-packages": "changeset version",
+    "version-packages:ci": "changeset version && pnpm format",
     "release": "turbo run build && changeset publish"
   },
   "devDependencies": {
