@@ -5,6 +5,7 @@ export function generateApiKey(): string {
 }
 
 export function hashApiKey(apiKey: string): string {
-  // codeql[js/insufficient-password-hash] SHA-256 indexes 256-bit random bearer API keys, not passwords.
+  // SHA-256 indexes 256-bit random bearer API keys, not human-chosen passwords.
+  // codeql[js/insufficient-password-hash]
   return createHash('sha256').update(apiKey).digest('hex');
 }
