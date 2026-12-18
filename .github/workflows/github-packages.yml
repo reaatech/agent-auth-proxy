@@ -66,7 +66,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   mirror:
-    name: Mirror ${{ matrix.release.name }}@${{ matrix.release.version }}
+    name: Mirror ${{ matrix.name }}@${{ matrix.version }}
     needs: plan
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
@@ -75,7 +75,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.releases) }}
     concurrency:
-      group: github-packages-${{ matrix.release.name }}-${{ matrix.release.version }}
+      group: github-packages-${{ matrix.name }}-${{ matrix.version }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -96,8 +96,8 @@ jobs:
         env:
           GH_PACKAGES_TOKEN: ${{ github.token }}
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/gh-packages.npmrc
-          PACKAGE_NAME: ${{ matrix.release.name }}
-          PACKAGE_VERSION: ${{ matrix.release.version }}
+          PACKAGE_NAME: ${{ matrix.name }}
+          PACKAGE_VERSION: ${{ matrix.version }}
         run: |
           umask 077
           printf '//npm.pkg.github.com/:_authToken=%s\n' "$GH_PACKAGES_TOKEN" > "$NPM_CONFIG_USERCONFIG"
@@ -107,7 +107,7 @@ jobs:
         if: steps.mirror.outputs.status == 'missing'
         uses: actions/checkout@v7
         with:
-          ref: ${{ matrix.release.tag }}
+          ref: ${{ matrix.tag }}
           path: release
           fetch-depth: 0
 
@@ -115,7 +115,7 @@ jobs:
         if: steps.mirror.outputs.status == 'missing'
         working-directory: release
         env:
-          EXPECTED_COMMIT: ${{ matrix.release.commit }}
+          EXPECTED_COMMIT: ${{ matrix.commit }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
 
       - name: Setup pnpm
@@ -143,16 +143,16 @@ jobs:
         if: steps.mirror.outputs.status == 'missing'
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/gh-packages.npmrc
-          PACKAGE_NAME: ${{ matrix.release.name }}
-          PACKAGE_VERSION: ${{ matrix.release.version }}
-          PACKAGE_DIRECTORY: release/${{ matrix.release.directory }}
+          PACKAGE_NAME: ${{ matrix.name }}
+          PACKAGE_VERSION: ${{ matrix.version }}
+          PACKAGE_DIRECTORY: release/${{ matrix.directory }}
         run: node .mirror/scripts/github-packages.mjs publish --name "$PACKAGE_NAME" --version "$PACKAGE_VERSION" --directory "$PACKAGE_DIRECTORY"
 
       - name: Verify GitHub Packages record
         env:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/gh-packages.npmrc
-          PACKAGE_NAME: ${{ matrix.release.name }}
-          PACKAGE_VERSION: ${{ matrix.release.version }}
+          PACKAGE_NAME: ${{ matrix.name }}
+          PACKAGE_VERSION: ${{ matrix.version }}
         run: |
           node .mirror/scripts/github-packages.mjs verify --name "$PACKAGE_NAME" --version "$PACKAGE_VERSION"
           echo "Verified \`$PACKAGE_NAME@$PACKAGE_VERSION\` at https://github.com/${GITHUB_REPOSITORY_OWNER}?tab=packages&repo_name=${GITHUB_REPOSITORY#*/}" >> "$GITHUB_STEP_SUMMARY"
