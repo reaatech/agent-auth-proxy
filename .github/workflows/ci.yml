@@ -167,6 +167,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - run: pnpm --filter @reaatech/agent-auth-proxy-server exec vitest run --no-file-parallelism
 
   build:
