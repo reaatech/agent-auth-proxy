@@ -22,7 +22,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/bin.ts",
-    "build": "tsup src/app.ts src/bin.ts --format esm --dts --clean",
+    "build": "tsup src/app.ts src/bin.ts --format esm --clean && tsc --emitDeclarationOnly",
     "start": "node dist/bin.js",
     "clean": "rm -rf dist coverage",
     "test": "vitest run",
